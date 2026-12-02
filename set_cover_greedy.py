@@ -8,6 +8,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 
+MAX_BRUTE_FORCE_COLUMNS = 20
+
+
 def read_integers(path: Path) -> Iterator[int]:
     with path.open(encoding="utf-8") as file:
         for line_number, line in enumerate(file, start=1):
@@ -16,7 +19,7 @@ def read_integers(path: Path) -> Iterator[int]:
                     yield int(token)
                 except ValueError as error:
                     raise ValueError(
-                        f"{path}:{line_number}: se esperaba un entero, se encontro {token!r}"
+                        f"{path}:{line_number}: se esperaba un entero, se encontró {token!r}"
                     ) from error
 
 
@@ -29,8 +32,8 @@ def read_orlib_instance(path: Path) -> tuple[int, list[set[int]], list[int]]:
         except StopIteration as error:
             raise ValueError(f"fin inesperado del archivo al leer {description}") from error
 
-    row_count = take("el numero de filas")
-    column_count = take("el numero de columnas")
+    row_count = take("el número de filas")
+    column_count = take("el número de columnas")
     if row_count <= 0 or column_count <= 0:
         raise ValueError("la instancia debe tener al menos una fila y una columna")
 
@@ -111,6 +114,60 @@ def greedy_set_cover(
     return chosen, total_cost, uncovered
 
 
+def brute_force_set_cover(
+    row_count: int, columns: list[set[int]], costs: list[int]
+) -> tuple[list[int], int, set[int]]:
+    """Encuentra una cobertura óptima por enumeración exhaustiva; usar solo en instancias pequeñas."""
+    if len(columns) != len(costs):
+        raise ValueError("debe haber un costo por cada columna")
+    if len(columns) > MAX_BRUTE_FORCE_COLUMNS:
+        raise ValueError(
+            f"fuerza bruta limitada a {MAX_BRUTE_FORCE_COLUMNS} columnas; "
+            f"se recibieron {len(columns)}"
+        )
+
+    column_masks: list[int] = []
+    for rows in columns:
+        mask = 0
+        for row in rows:
+            mask |= 1 << row
+        column_masks.append(mask)
+
+    target_mask = (1 << row_count) - 1
+    best_cost = None
+    best_subset = 0
+
+    for subset in range(1 << len(columns)):
+        covered_mask = 0
+        total_cost = 0
+        for column_index, column_mask in enumerate(column_masks):
+            if subset & (1 << column_index):
+                covered_mask |= column_mask
+                total_cost += costs[column_index]
+
+        if covered_mask == target_mask and (
+            best_cost is None or total_cost < best_cost
+        ):
+            best_cost = total_cost
+            best_subset = subset
+
+    if best_cost is None:
+        covered_mask = 0
+        for column_mask in column_masks:
+            covered_mask |= column_mask
+        uncovered = {
+            row for row in range(row_count) if not covered_mask & (1 << row)
+        }
+        return [], 0, uncovered
+
+    chosen = [
+        column_index
+        for column_index in range(len(columns))
+        if best_subset & (1 << column_index)
+    ]
+    return chosen, best_cost, set()
+
+
 def harmonic_number(n: int) -> float:
     return math.fsum(1.0 / value for value in range(1, n + 1))
 
@@ -136,15 +193,15 @@ def main() -> int:
     print(f"Columnas elegidas: {len(chosen)}")
     print(f"Costo total: {total_cost}")
     print(f"Tiempo greedy: {elapsed:.6f} s")
-    print(f"Garantia teorica: H({row_count}) = {harmonic_number(row_count):.6f}")
+    print(f"Garantía teórica: H({row_count}) = {harmonic_number(row_count):.6f}")
 
     if uncovered:
         rows = ", ".join(str(row + 1) for row in sorted(uncovered))
-        print(f"No se encontro cobertura. Filas sin cubrir: {rows}")
+        print(f"No se encontró cobertura. Filas sin cubrir: {rows}")
         return 1
 
     selected = ", ".join(str(column + 1) for column in chosen)
-    print(f"Columnas seleccionadas (indices OR-Library): {selected}")
+    print(f"Columnas seleccionadas (índices OR-Library): {selected}")
     return 0
 
 
